@@ -122,12 +122,13 @@ static rnDrawTextHookProc rnDrawTextReal = NULL;
 
 static rnDrawTextHookProc sgpDrawText = NULL;
 static rnDrawTextHookProc sgpDrawTextReal = NULL;
-unsigned int sglbpGlyphMask(int textureId, int a2, float glyphInTextureStartX,
-                            float glyphInTextureStartY,
-                            float glyphInTextureWidth,
-                            float glyphInTextureHeight, float a7, float a8,
-                            float a9, float a10, float a11, float a12,
-                            signed int inColor, signed int opacity);
+unsigned int sglbpGlyphMask(
+    int textureId, int maskTextureId,
+    float glyphInTextureStartX, float glyphInTextureStartY,
+    float glyphInTextureWidth, float glyphInTextureHeight, float maskStartX,
+    float maskStartY, float displayStartX, float displayStartY,
+    float displayEndX, float displayEndY, signed int inColor,
+    signed int opacity);
 namespace {
 lb::Hook<drawMde_t>* g_drawMde = nullptr;
 lb::Hook<helpDisp_t>* g_helpDisp = nullptr;
@@ -210,10 +211,12 @@ static DrawGlyphProc gameExeDrawGlyph = NULL;  // = (DrawGlyphProc)0x42F950;
 static DrawGlyphProc gameExeDrawGlyphReal = NULL;
 
 typedef int(__cdecl* DrawLbpGlyphMaskProc)(
-    int textureId, int a2, float glyphInTextureStartX,
-    float glyphInTextureStartY, float glyphInTextureWidth,
-    float glyphInTextureHeight, float a7, float a8, float a9, float a10,
-    float a11, float a12, signed int inColor, signed int opacity);
+    int textureId, int maskTextureId,
+    float glyphInTextureStartX, float glyphInTextureStartY,
+    float glyphInTextureWidth, float glyphInTextureHeight, float maskStartX,
+    float maskStartY, float displayStartX, float displayStartY,
+    float displayEndX, float displayEndY, signed int inColor,
+    signed int opacity);
 
 static DrawLbpGlyphMaskProc gameExeDrawLbpGlyphMask =
     NULL;  // = (DrawGlyphProc)0x42F950;
@@ -630,12 +633,13 @@ int __cdecl getSc3StringLineCountHook(int lineLength, char* sc3string,
 int __cdecl getRineInputRectangleHook(int* lineLength, char* text,
                                       unsigned int baseGlyphSize);
 
-unsigned int sglbpGlyphMask(int textureId, int a2, float glyphInTextureStartX,
-                            float glyphInTextureStartY,
-                            float glyphInTextureWidth,
-                            float glyphInTextureHeight, float a7, float a8,
-                            float a9, float a10, float a11, float a12,
-                            signed int inColor, signed int opacity);
+unsigned int sglbpGlyphMask(
+    int textureId, int maskTextureId,
+    float glyphInTextureStartX, float glyphInTextureStartY,
+    float glyphInTextureWidth, float glyphInTextureHeight, float maskStartX,
+    float maskStartY, float displayStartX, float displayStartY,
+    float displayEndX, float displayEndY, signed int inColor,
+    signed int opacity);
 
 int __cdecl sg0DrawGlyphHook(int textureId, float glyphInTextureStartX,
                              float glyphInTextureStartY,
@@ -3182,27 +3186,48 @@ int __cdecl getRineInputRectangleHook(int* lineLength, char* text,
   return str.lines + 1;
 }
 
-unsigned int sglbpGlyphMask(int textureId, int a2, float glyphInTextureStartX,
-                            float glyphInTextureStartY,
-                            float glyphInTextureWidth,
-                            float glyphInTextureHeight, float a7, float a8,
-                            float a9, float a10, float a11, float a12,
-                             signed int inColor, signed int opacity) {
+static void expandGlyphQuad(float& textureX,
+                            float& textureWidth, float& textureHeight,
+                            float& displayStartX, float& displayStartY,
+                            float& displayEndX, float& displayEndY) {
+  if (textureWidth <= 0.0f || textureHeight <= 0.0f) return;
+
+  const float gutterX = FONT_X_OFFSET;
+  constexpr float gutterBottom = 1.0f;
+
+  const float scaleX = (displayEndX - displayStartX) / textureWidth;
+  const float scaleY = (displayEndY - displayStartY) / textureHeight;
+
+  textureX -= gutterX;
+  textureWidth += 2.0f * gutterX;
+  textureHeight += gutterBottom;
+  displayStartX -= gutterX * scaleX;
+  displayEndX += gutterX * scaleX;
+  displayEndY += gutterBottom * scaleY;
+}
+
+unsigned int sglbpGlyphMask(
+    int textureId, int maskTextureId,
+    float glyphInTextureStartX, float glyphInTextureStartY,
+    float glyphInTextureWidth, float glyphInTextureHeight, float maskStartX,
+    float maskStartY, float displayStartX, float displayStartY,
+    float displayEndX, float displayEndY, signed int inColor,
+    signed int opacity) {
   float x = glyphInTextureStartX + FONT_X_OFFSET;
   float y = glyphInTextureStartY + FONT_Y_OFFSET;
   float w = glyphInTextureWidth;
   float h = glyphInTextureHeight;
 
   if (currentGame == SG) {
-    constexpr float gutter = 1.5f;
-    x -= gutter;
-    y -= gutter;
-    w += 2.0f * gutter;
-    h += 2.0f * gutter;
+    const float oldDisplayStartX = displayStartX;
+    expandGlyphQuad(x, w, h, displayStartX, displayStartY, displayEndX,
+                    displayEndY);
+    maskStartX += displayStartX - oldDisplayStartX;
   }
 
   return gameExeDrawLbpGlyphMaskReal(
-      textureId, a2, x, y, w, h, a7, a8, a9, a10, a11, a12, inColor, opacity);
+      textureId, maskTextureId, x, y, w, h, maskStartX, maskStartY,
+      displayStartX, displayStartY, displayEndX, displayEndY, inColor, opacity);
 }
 
 int sg0DrawGlyphHook(int textureId, float glyphInTextureStartX,
@@ -3229,12 +3254,12 @@ int sg0DrawGlyphHook(int textureId, float glyphInTextureStartX,
   float w = glyphInTextureWidth;
   float h = glyphInTextureHeight;
 
-  if (currentGame == SG) {
-    constexpr float gutter = 1.5f;
-    x -= gutter;
-    y -= gutter;
-    w += 2.0f * gutter;
-    h += 2.0f * gutter;
+  const bool isLinkUnderline =
+      HAS_SGHD_PHONE && glyphInTextureStartX == SGHD_LINK_UNDERLINE_GLYPH_X &&
+      glyphInTextureStartY == SGHD_LINK_UNDERLINE_GLYPH_Y;
+  if (currentGame == SG && !isLinkUnderline) {
+    expandGlyphQuad(x, w, h, displayStartX, displayStartY, displayEndX,
+                    displayEndY);
   }
 
   return gameExeDrawGlyphReal(
@@ -3259,14 +3284,6 @@ int rnDrawGlyphHook(int textureId, float glyphInTextureStartX,
   float y = glyphInTextureStartY;
   float w = glyphInTextureWidth;
   float h = glyphInTextureHeight;
-
-  if (currentGame == SG) {
-    constexpr float gutter = 1.5f;
-    x -= gutter;
-    y -= gutter;
-    w += 2.0f * gutter;
-    h += 2.0f * gutter;
-  }
 
   return gameExeDrawGlyphReal(
       textureId, x, y, w, h, displayStartX, displayStartY,
@@ -3416,14 +3433,6 @@ unsigned int sg0DrawGlyph2Hook(int textureId, int a2,
   float sw = glyphInTextureWidth;
   float sh = glyphInTextureHeight;
 
-  if (currentGame == SG) {
-    constexpr float gutter = 1.5f;
-    sx -= gutter;
-    sy -= gutter;
-    sw += 2.0f * gutter;
-    sh += 2.0f * gutter;
-  }
-
   if (TextRendering::Get().enabled)
     if (currentGame == RNE) {
       return gameExeSg0DrawGlyph2Real(
@@ -3456,14 +3465,6 @@ unsigned int sg0DrawGlyph3HookInt(int textureId, int maskTextureId,
   float w = (float)textureSizeX;
   float h = (float)textureSizeY;
 
-  if (currentGame == SG) {
-    constexpr float gutter = 1.0f;
-    x -= gutter;
-    y -= gutter;
-    w += 2.0f * gutter;
-    h += 2.0f * gutter;
-  }
-
   return gameExeSg0DrawGlyph3_Int_Real(
       textureId, maskTextureId, (int)x, (int)y, (int)w,
       (int)h, startPosX, startPosY, EndPosX, EndPosY, color, opacity);
@@ -3481,11 +3482,7 @@ unsigned int sg0DrawGlyph3HookFloat(int textureId, int maskTextureId,
   float h = textureSizeY;
 
   if (currentGame == SG) {
-    constexpr float gutter = 1.5f;
-    x -= gutter;
-    y -= gutter;
-    w += 2.0f * gutter;
-    h += 2.0f * gutter;
+    expandGlyphQuad(x, w, h, startPosX, startPosY, EndPosX, EndPosY);
   }
 
   return gameExeSg0DrawGlyph3_Float_Real(
