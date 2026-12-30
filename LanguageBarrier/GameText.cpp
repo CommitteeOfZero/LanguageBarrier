@@ -3047,6 +3047,7 @@ int __cdecl sghdGetLinksFromSc3StringHook(int xOffset, int yOffset,
 
   if (!lineLength) lineLength = DEFAULT_LINE_LENGTH;
   if (lineLength == 0x116 && currentGame == SGLBP) lineLength = 0x114;
+  if (currentGame == SGMDE && xOffset == 6) xOffset = 0;
 
   std::list<StringWord_t> words;
   semiTokeniseSc3String(sc3string, words, baseGlyphSize, lineLength);
@@ -3058,18 +3059,21 @@ int __cdecl sghdGetLinksFromSc3StringHook(int xOffset, int yOffset,
                       str.curLinkNumber, str.curColor, baseGlyphSize, NULL);
 
   int j = 0;
-  ;
   for (int i = 0; i < str.length; i++) {
-    if (str.linkNumber[i] != NOT_A_LINK) {
+    if (str.linkNumber[i] == NOT_A_LINK) continue;
+
+    // Edgecase when the email answer is too long
+    const bool continuesPrevious =
+        i > 0 && str.linkNumber[i] == str.linkNumber[i - 1] &&
+        str.displayStartY[i] == str.displayStartY[i - 1];
+    if (!continuesPrevious) {
       result[j].linkNumber = str.linkNumber[i];
       result[j].displayX = str.displayStartX[i];
       result[j].displayY = str.displayStartY[i];
-      result[j].displayWidth = str.displayEndX[i] - str.displayStartX[i];
       result[j].displayHeight = str.displayEndY[i] - str.displayStartY[i];
-
       j++;
-      if (j >= str.linkCharCount) return str.linkCharCount;
     }
+    result[j - 1].displayWidth = str.displayEndX[i] - result[j - 1].displayX;
   }
   return j;
 }
