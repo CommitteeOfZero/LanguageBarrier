@@ -396,6 +396,7 @@ static uintptr_t gameExePhoneMouseFixHookJmp3 = NULL;
 typedef struct {
   int dx, dy;
   int fontSize;
+  int maxWidth;
 } SingleLineOffset_t;
 static std::map<uintptr_t, SingleLineOffset_t> retAddrToSingleLineFixes;
 
@@ -1205,6 +1206,11 @@ void gameTextInit() {
         fix.fontSize = iter->get<int>();
       else
         fix.fontSize = 0;
+      iter = item.find("maxWidth");
+      if (iter != item.end() && iter->is_number_integer())
+        fix.maxWidth = iter->get<int>();
+      else
+        fix.maxWidth = 0;
     }
   }
   const auto& spriteFixes = config["patch"].find("spriteFixes");
@@ -2980,7 +2986,7 @@ int __cdecl sgmdeDrawTextAsciiHook(int textureId,               // a1
 }
 
 signed int drawSingleTextLineHook(int textureId, int startX, signed int startY,
-                                  unsigned int a4, char* string,
+                                  unsigned int maxWidth, char* string,
                                   signed int maxLength, int color,
                                   int glyphSize, signed int opacity) {
   // yolo
@@ -2996,8 +3002,9 @@ signed int drawSingleTextLineHook(int textureId, int startX, signed int startY,
     startX += fixIter->second.dx;
     startY += fixIter->second.dy;
     if (fixIter->second.fontSize) glyphSize = fixIter->second.fontSize;
+    if (fixIter->second.maxWidth) maxWidth = fixIter->second.maxWidth;
   }
-  return gameExeDrawSingleTextLineReal(textureId, startX, startY, a4, string,
+  return gameExeDrawSingleTextLineReal(textureId, startX, startY, maxWidth, string,
                                        maxLength, color, glyphSize, opacity);
 }
 
