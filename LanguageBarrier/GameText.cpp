@@ -3598,8 +3598,7 @@ int setTipContentHook(char* sc3string) {
 
   auto scrollHeight = str.displayEndY[str.length - 1];
 
-  if (currentGame == SGLBP) return scrollHeight / 1.5f;
-  return scrollHeight;
+  return scrollHeight / mData.yOffset;
 }
 
 void drawReportContentHook(int textureId, int maskId, int a3, int a4,
