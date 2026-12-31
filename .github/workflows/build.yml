@@ -1,0 +1,60 @@
+name: Build
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  dinput8:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}\.vcpkg-cache
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache vcpkg packages
+        uses: actions/cache@v6
+        with:
+          path: .vcpkg-cache
+          key: vcpkg-${{ github.run_id }}
+          restore-keys: vcpkg-
+
+      - uses: microsoft/setup-msbuild@v3
+
+      - name: Set up vcpkg
+        run: |
+          New-Item -ItemType Directory -Force $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
+          & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" integrate install
+
+      - name: Build
+        run: msbuild LanguageBarrier\LanguageBarrier.vcxproj /p:Configuration=dinput8-Release /p:Platform=Win32 "/p:OutDir=$env:GITHUB_WORKSPACE\out\" /m /v:m /nologo
+
+      - uses: actions/upload-artifact@v7
+        id: upload
+        with:
+          name: dinput8
+          path: |
+            out/dinput8.dll
+            out/dinput8.pdb
+          if-no-files-found: error
+
+      - name: Link the build on the PR
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        uses: marocchino/sticky-pull-request-comment@v4
+        with:
+          header: dinput8-build
+          message: "Build for ${{ github.event.pull_request.head.sha }}: [download dinput8.dll](${{ steps.upload.outputs.artifact-url }}) (zip, requires a GitHub login)"
