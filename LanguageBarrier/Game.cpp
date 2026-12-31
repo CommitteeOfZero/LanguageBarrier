@@ -512,6 +512,11 @@ void gameInit() {
                          (LPVOID*)&gameExeSetSamplerStateWrapperReal);
   }
 
+  if (config["patch"].value<bool>("playAudioInBackground", false)) {
+    void* branch = (void*)sigScan("game", "muteWhenInactiveBranch");
+    if (branch != NULL) memset_perms(branch, INST_NOP, 6);
+  }
+
   if (config["patch"]["exitBlackScreenFix"].get<bool>() == true) {
     if (!scanCreateEnableHook(
             "game", "closeAllSystems", (uintptr_t*)&gameExeCloseAllSystems,
