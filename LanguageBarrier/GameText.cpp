@@ -293,6 +293,15 @@ static DrawBacklogContentProc gameExeDrawBacklogContent =
     NULL;  // = (DrawSpriteProc)0x431280; (CHAOS;CHILD)
 static DrawBacklogContentProc gameExeDrawBacklogContentReal = NULL;
 
+typedef int(__cdecl* CcDrawTextProc)(int textureId, int x, int y, int maxWidth,
+                                     const char* sc3string, int maxCharacters,
+                                     int color, int glyphSize, int opacity);
+static CcDrawTextProc gameExeCcDrawText = NULL;
+
+typedef void(__cdecl* CcDrawClearListProc)(int opacity);
+static CcDrawClearListProc gameExeCcDrawClearList = NULL;
+static CcDrawClearListProc gameExeCcDrawClearListReal = NULL;
+
 typedef int(__cdecl* DrawPhoneTextProc)(int textureId, int xOffset, int yOffset,
                                         int lineLength, char* sc3string,
                                         int lineSkipCount, int lineDisplayCount,
@@ -612,6 +621,7 @@ void processSc3TokenList(int xOffset, int yOffset, int lineLength,
                          float multiplier, int lastLinkNumber,
                          int curLinkNumber, int currentColor, int lineHeight,
                          const MultiplierData* mData);
+void __cdecl ccDrawClearListHook(int opacity);
 int __cdecl sghdGetLinksFromSc3StringHook(int xOffset, int yOffset,
                                           int lineLength, char* sc3string,
                                           int lineSkipCount,
@@ -1267,6 +1277,15 @@ void gameTextInit() {
                          (uintptr_t*)&gameExeGetSc3StringDisplayWidthFont2,
                          (LPVOID)getSc3StringDisplayWidthHook,
                          (LPVOID*)&gameExeGetSc3StringDisplayWidthFont2Real);
+  }
+  if (config["patch"].value<bool>("ccClearListPlayTime", false)) {
+    gameExeCcDrawText = (CcDrawTextProc)sigScan("game", "ccDrawText");
+    if (gameExeCcDrawText != NULL) {
+      scanCreateEnableHook("game", "ccDrawClearList",
+                           (uintptr_t*)&gameExeCcDrawClearList,
+                           (LPVOID)ccDrawClearListHook,
+                           (LPVOID*)&gameExeCcDrawClearListReal);
+    }
   }
   if (HAS_SGHD_PHONE) {
     scanCreateEnableHook("game", "sghdGetLinksFromSc3String",
@@ -3042,6 +3061,34 @@ int __cdecl getSc3StringDisplayWidthHook(char* sc3string,
     }
   }
   return result;
+}
+
+void __cdecl ccDrawClearListHook(int opacity) {
+  gameExeCcDrawClearListReal(opacity);
+
+  constexpr int SW_TOTALPLAYTIME = 2001;
+  const unsigned int seconds = gameExeScrWork[SW_TOTALPLAYTIME];
+  char text[64];
+  snprintf(text, sizeof(text), "Total Play Time: %u:%02u:%02u", seconds / 3600,
+           seconds / 60 % 60, seconds % 60);
+
+  std::string sc3string;
+  for (const char* c = text; *c != 0; c++) {
+    char glyphId = 0;
+    if (*c >= '0' && *c <= '9') glyphId = *c - '0' + 1;
+    if (*c >= 'A' && *c <= 'Z') glyphId = *c - 'A' + 11;
+    if (*c >= 'a' && *c <= 'z') glyphId = *c - 'a' + 37;
+    if (*c == ':') glyphId = 65;
+    sc3string += '\x80';
+    sc3string += glyphId;
+  }
+  sc3string += '\xFF';
+
+  // Centered on the bar of the button guide
+  constexpr int GLYPH_SIZE = 22;
+  const int width = getSc3StringDisplayWidthHook(&sc3string[0], 0, GLYPH_SIZE);
+  gameExeCcDrawText(FIRST_FONT_ID, (1280 - width) / 2, 665, 0,
+                    sc3string.c_str(), 0, 0xFFFFFF, GLYPH_SIZE, opacity);
 }
 
 int __cdecl sghdGetLinksFromSc3StringHook(int xOffset, int yOffset,
