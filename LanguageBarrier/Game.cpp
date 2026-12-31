@@ -20,6 +20,7 @@
 #include "TextReplace.h"
 #include "TextRendering.h"
 #include "CustomInputRNE.h"
+#include "CustomInputCC.h"
 #include "CustomInputRND.h"
 #include "ScriptDebuggerHooks.h"
 #include "shellapi.h"
@@ -707,6 +708,11 @@ int __cdecl earlyInitHook(int unk0, int unk1) {
     if (config["patch"].count("RNDMouseInput") == 1 &&
         config["patch"]["RNDMouseInput"].get<bool>() == true) {
       rnd::customInputInit();
+    }
+
+    if (config["patch"].count("CCMouseInput") == 1 &&
+        config["patch"]["CCMouseInput"].get<bool>() == true) {
+      cc::customInputInit();
     }
 
     if (config["patch"].count("RNENameTagFix") == 1 &&
