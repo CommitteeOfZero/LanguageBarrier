@@ -237,6 +237,12 @@ static DrawSpriteProc gameExeDrawSprite =
     NULL;  // = (DrawSpriteProc)0x431280; (CHAOS;CHILD)
 static DrawSpriteProc gameExeDrawSpriteReal = NULL;
 
+typedef int(__cdecl* DrawSpriteScaledProc)(
+    int textureId, float spriteX, float spriteY, float spriteWidth,
+    float spriteHeight, float displayX, float displayY, int color, int opacity,
+    int shaderId, int angle, int scaleX, int scaleY);
+static DrawSpriteScaledProc gameExeDrawSpriteScaled = NULL;
+
 typedef int(__cdecl* SetDialoguePageValuesProc)(int, uint8_t*);
 static SetDialoguePageValuesProc gameExeSetDialoguePageValues =
     NULL;  // = (DrawSpriteProc)0x431280; (CHAOS;CHILD)
@@ -1032,6 +1038,11 @@ void gameTextInit() {
     scanCreateEnableHook("game", "drawSprite", (uintptr_t*)&gameExeDrawSprite,
                          (LPVOID)drawSpriteHook,
                          (LPVOID*)&gameExeDrawSpriteReal);
+    if (config["gamedef"]["signatures"]["game"].count("drawSpriteScaled") ==
+        1) {
+      gameExeDrawSpriteScaled =
+          (DrawSpriteScaledProc)sigScan("game", "drawSpriteScaled");
+    }
   }
 
   if (config["gamedef"].count("dialoguePageVersion") == 1 &&
@@ -3341,10 +3352,20 @@ int __cdecl rnDrawTextHook(signed int textureId, int a2, signed int startY,
       lineSize *= 1.33;
       height *= 1.33;
     }
-    int width = lineSize * 1.5 + 1;
-    while (lineSize != 0 && width > lineSize * 1.5 && height > 0) {
-      width = getSc3StringDisplayWidthHook((char*)sc3, 0, height * 1.5);
-      height--;
+    float scaleX = 1.0f;
+    if (gameExeDrawSpriteScaled != NULL) {
+      if (lineSize != 0 && height > 1) {
+        height--;
+        const int width =
+            getSc3StringDisplayWidthHook((char*)sc3, 0, height * 1.5);
+        if (width > lineSize * 1.5f) scaleX = lineSize * 1.5f / width;
+      }
+    } else {
+      int width = lineSize * 1.5 + 1;
+      while (lineSize != 0 && width > lineSize * 1.5 && height > 0) {
+        width = getSc3StringDisplayWidthHook((char*)sc3, 0, height * 1.5);
+        height--;
+      }
     }
     std::list<StringWord_t> words;
 
@@ -3364,7 +3385,8 @@ int __cdecl rnDrawTextHook(signed int textureId, int a2, signed int startY,
     mData.displayYOffset = -6.0f * glyphSize / 48.0f;
     if (lineSize == 0) lineSize = 10000;
 
-    processSc3TokenList(a2, startY, lineSize * 2.5f, words, 1, color, glyphSize,
+    const int maxLineLength = scaleX < 1.0f ? 100000 : lineSize * 2.5f;
+    processSc3TokenList(a2, startY, maxLineLength, words, 1, color, glyphSize,
                         &str, false, COORDS_MULTIPLIER, 0, 0, color, glyphSize,
                         &mData);
 
@@ -3376,14 +3398,28 @@ int __cdecl rnDrawTextHook(signed int textureId, int a2, signed int startY,
                            .getFont(glyphSize, false)
                            ->getGlyphInfo(str.glyph[i], Regular);
 
-      if (str.textureWidth[i] > 0 && str.textureHeight[i] > 0)
-
-        drawSpriteHook(TextRendering::Get().FONT_TEXTURE_ID,
-                       str.textureStartX[i], str.textureStartY[i],
-                       str.textureWidth[i], str.textureHeight[i],
-                       str.displayStartX[i],
-                       str.displayStartY[i] + glyphSize - glyphInfo->top,
-                       curColor, opacity, 4);
+      if (str.textureWidth[i] > 0 && str.textureHeight[i] > 0) {
+        const float displayY =
+            str.displayStartY[i] + glyphSize - glyphInfo->top;
+        if (scaleX < 1.0f) {
+          const float textStartX = a2 * mData.xOffset;
+          const float displayX =
+              textStartX + (str.displayStartX[i] - textStartX) * scaleX;
+          const int spriteScaleX = round(scaleX * 256.0f);
+          const float centeringX =
+              str.textureWidth[i] * (1.0f - spriteScaleX / 256.0f) / 2.0f;
+          gameExeDrawSpriteScaled(
+              TextRendering::Get().FONT_TEXTURE_ID, str.textureStartX[i],
+              str.textureStartY[i], str.textureWidth[i], str.textureHeight[i],
+              displayX - centeringX, displayY, curColor, opacity, 4, 0,
+              spriteScaleX, 256);
+        } else {
+          drawSpriteHook(TextRendering::Get().FONT_TEXTURE_ID,
+                         str.textureStartX[i], str.textureStartY[i],
+                         str.textureWidth[i], str.textureHeight[i],
+                         str.displayStartX[i], displayY, curColor, opacity, 4);
+        }
+      }
     }
 
     /*	while (!finish) {
@@ -3562,8 +3598,7 @@ int setTipContentHook(char* sc3string) {
 
   auto scrollHeight = str.displayEndY[str.length - 1];
 
-  if (currentGame == SGLBP) return scrollHeight / 1.5f;
-  return scrollHeight;
+  return scrollHeight / mData.yOffset;
 }
 
 void drawReportContentHook(int textureId, int maskId, int a3, int a4,
