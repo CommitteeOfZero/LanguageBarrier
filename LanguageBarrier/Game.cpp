@@ -512,6 +512,11 @@ void gameInit() {
                          (LPVOID*)&gameExeSetSamplerStateWrapperReal);
   }
 
+  if (config["patch"].value<bool>("playAudioInBackground", false)) {
+    void* branch = (void*)sigScan("game", "muteWhenInactiveBranch");
+    if (branch != NULL) memset_perms(branch, INST_NOP, 6);
+  }
+
   if (config["patch"]["exitBlackScreenFix"].get<bool>() == true) {
     if (!scanCreateEnableHook(
             "game", "closeAllSystems", (uintptr_t*)&gameExeCloseAllSystems,
@@ -626,6 +631,43 @@ void gameInit() {
   }
 }
 
+static HWND findGameWindow() {
+  HWND window = NULL;
+  EnumWindows(
+      [](HWND hWnd, LPARAM lParam) -> BOOL {
+        DWORD processId = 0;
+        GetWindowThreadProcessId(hWnd, &processId);
+        if (processId != GetCurrentProcessId() ||
+            GetWindow(hWnd, GW_OWNER) != NULL ||
+            GetWindowTextLengthA(hWnd) == 0)
+          return TRUE;
+
+        char className[64] = "";
+        GetClassNameA(hWnd, className, sizeof(className));
+        if (strcmp(className, "ConsoleWindowClass") == 0) return TRUE;
+
+        HWND* result = (HWND*)lParam;
+        const bool visible = IsWindowVisible(hWnd);
+        if (visible || *result == NULL) *result = hWnd;
+        return !visible;
+      },
+      (LPARAM)&window);
+  return window;
+}
+
+static void setWindowTitle() {
+  const std::string version = configGetPatchVersion();
+  if (version.empty()) return;
+
+  const std::string title =
+      configGetGameName() + " (CoZ ver. " + version + ")";
+  HWND window = findGameWindow();
+  if (window != NULL && SetWindowTextA(window, title.c_str()))
+    LanguageBarrierLog("Window title set to " + title);
+  else
+    LanguageBarrierLog("Failed to set the window title");
+}
+
 // earlyInit is called after all the subsystems have been initialised but before
 // the game 'starts' proper
 // so, probably a good place to do all of our initialisation that requires
@@ -634,6 +676,8 @@ int __cdecl earlyInitHook(int unk0, int unk1) {
   int retval = gameExeEarlyInitReal(unk0, unk1);
 
   try {
+    setWindowTitle();
+
     if (config["patch"]["hookText"].get<bool>() == true) {
       gameTextInit();
     }

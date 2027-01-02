@@ -60,6 +60,9 @@ const std::string configGetGameName() {
 const std::string configGetPatchName() {
   return patchdef["patchName"].get<std::string>();
 }
+const std::string configGetPatchVersion() {
+  return patchdef.value<std::string>("patchVersion", "");
+}
 void configLoadFiles() {
   {
     std::ifstream i("languagebarrier\\gamedef.json");
