@@ -270,7 +270,9 @@ static int __cdecl dialogueLayoutRelatedCHNHook(char* a1, unsigned int a2,
                       TIP_REIMPL_GLYPH_SIZE, &str, false, COORDS_MULTIPLIER, -1,
                       NOT_A_LINK, 0, TIP_REIMPL_GLYPH_SIZE * 1.5f, &mData);
 
-  gameExeTipContentHeight = str.displayStartY[str.length - 1];
+  gameExeTipContentHeight =
+      (str.displayStartY[str.length - 1] + TIP_REIMPL_GLYPH_SIZE * 1.5f) /
+      COORDS_MULTIPLIER;
   return 1;
 }
 
