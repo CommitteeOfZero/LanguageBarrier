@@ -824,9 +824,7 @@ int __cdecl earlyInitHook(int unk0, int unk1) {
       earlyInitScriptDebuggerHooks();
     }
 
-#ifdef _WIN64
-    focusWindow64();
-#else
+#ifndef _WIN64
     gameExeScreenHeight =
         reinterpret_cast<uint16_t*>(sigScan("game", "ScreenHeight"));
     gameExeScreenWidth =

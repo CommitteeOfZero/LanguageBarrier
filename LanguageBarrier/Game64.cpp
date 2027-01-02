@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <thread>
 #include "Config.h"
+#include "LanguageBarrier.h"
 #include "SigScan.h"
 #include "TextRendering.h"
 
@@ -40,6 +41,9 @@ static MgsFileOpenProc64 gameExeMgsFileOpenReal64 = NULL;
 typedef int(__fastcall* SystemFrameFlipProc)(void* a1);
 static SystemFrameFlipProc gameExeSystemFrameFlip = NULL;
 static SystemFrameFlipProc gameExeSystemFrameFlipReal = NULL;
+
+typedef BOOL(WINAPI* ShowWindowProc)(HWND hWnd, int nCmdShow);
+static ShowWindowProc ShowWindowReal = NULL;
 
 static uintptr_t gameExeCreateDDSInfo = NULL;
 static ShaderInfo64* pixelShaderArray = NULL;
@@ -302,7 +306,49 @@ static int __fastcall mgsFileOpenHook64(MgsFileLoader64* pThis, void* dummy,
   return ret;
 }
 
+static void focusWindow(HWND hWnd) {
+  HWND hCurWnd = ::GetForegroundWindow();
+  DWORD dwMyID = ::GetCurrentThreadId();
+  DWORD dwCurID = ::GetWindowThreadProcessId(hCurWnd, NULL);
+  ::AttachThreadInput(dwCurID, dwMyID, TRUE);
+  ::SetWindowPos(hWnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE);
+  ::SetWindowLong(hWnd, GWL_EXSTYLE,
+                  GetWindowLong(hWnd, GWL_EXSTYLE) | WS_EX_APPWINDOW);
+  ::SetWindowPos(hWnd, HWND_NOTOPMOST, 0, 0, 0, 0,
+                 SWP_SHOWWINDOW | SWP_NOSIZE | SWP_NOMOVE);
+  ::SetForegroundWindow(hWnd);
+  ::SetFocus(hWnd);
+  ::SetActiveWindow(hWnd);
+  ::AttachThreadInput(dwCurID, dwMyID, FALSE);
+  ShowWindowReal(hWnd, SW_RESTORE);
+}
+
+static BOOL WINAPI ShowWindowHook(HWND hWnd, int nCmdShow) {
+  static MgsWindowInfo** windowInfo =
+      (MgsWindowInfo**)sigScan("game", "MgsWindowInfo");
+  static bool focused = false;
+
+  BOOL retval = ShowWindowReal(hWnd, nCmdShow);
+  if (focused || windowInfo == NULL || *windowInfo == NULL ||
+      hWnd != (*windowInfo)->phwnd__78)
+    return retval;
+  focused = true;
+  focusWindow(hWnd);
+
+  for (int i = 0; i < 20; i++) {
+    MSG msg;
+    while (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE)) {
+      TranslateMessage(&msg);
+      DispatchMessage(&msg);
+    }
+    Sleep(10);
+  }
+  return retval;
+}
+
 void gameInit64() {
+  createEnableApiHook(L"user32", "ShowWindow", (LPVOID)ShowWindowHook,
+                      (LPVOID*)&ShowWindowReal);
   scanCreateEnableHook(
       "game", "mgsFileOpen64", (uintptr_t*)&gameExeMgsFileOpen64,
       (LPVOID)mgsFileOpenHook64, (LPVOID*)&gameExeMgsFileOpenReal64);
@@ -340,25 +386,5 @@ void mountC0data64() {
   gameExeMountArchive64(C0DATA_MOUNT_ID, 0, "c0data", 0, "c0data", 0x800000u, 0,
                         0, 0);
   c0dataCpk = &criFileInfo[C0DATA_MOUNT_ID];
-}
-
-void focusWindow64() {
-  MgsWindowInfo* windowInfo =
-      *(MgsWindowInfo**)sigScan("game", "MgsWindowInfo");
-  HWND hWnd = windowInfo->phwnd__78;
-  HWND hCurWnd = ::GetForegroundWindow();
-  DWORD dwMyID = ::GetCurrentThreadId();
-  DWORD dwCurID = ::GetWindowThreadProcessId(hCurWnd, NULL);
-  ::AttachThreadInput(dwCurID, dwMyID, TRUE);
-  ::SetWindowPos(hWnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE);
-  ::SetWindowLong(hWnd, GWL_EXSTYLE,
-                  GetWindowLong(hWnd, GWL_EXSTYLE) | WS_EX_APPWINDOW);
-  ::SetWindowPos(hWnd, HWND_NOTOPMOST, 0, 0, 0, 0,
-                 SWP_SHOWWINDOW | SWP_NOSIZE | SWP_NOMOVE);
-  ::SetForegroundWindow(hWnd);
-  ::SetFocus(hWnd);
-  ::SetActiveWindow(hWnd);
-  ::AttachThreadInput(dwCurID, dwMyID, FALSE);
-  ::ShowWindow(hWnd, SW_RESTORE);
 }
 }  // namespace lb
