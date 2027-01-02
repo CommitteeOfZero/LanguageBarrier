@@ -57,4 +57,23 @@ jobs:
         uses: marocchino/sticky-pull-request-comment@v4
         with:
           header: dinput8-build
-          message: "Build for ${{ github.event.pull_request.head.sha }}: [download dinput8.dll](${{ steps.upload.outputs.artifact-url }}) (zip, requires a GitHub login)"
+          message: "Build for ${{ github.event.pull_request.head.sha }}: [download dinput8.dll](${{ steps.upload.outputs.artifact-url }})"
+
+  release:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: dinput8
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dinput8
+
+      - name: Create the release
+        run: |
+          jq -r '.commits[]?.message | split("\n")[0] | select(startswith("Merge ") | not) | "- " + .' "$GITHUB_EVENT_PATH" |
+            gh release create build-${{ github.run_number }} dinput8.dll --target ${{ github.sha }} --notes-file -
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
