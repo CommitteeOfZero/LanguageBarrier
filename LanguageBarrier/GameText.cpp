@@ -907,7 +907,8 @@ void gameTextInit() {
           (LPVOID)sglbpGlyphMask, (LPVOID*)&gameExeDrawLbpGlyphMaskReal);
     }
 
-    if (currentGame == SGE || currentGame == SGLBP || currentGame == SG) {
+    if (currentGame == SGE || currentGame == SGLBP || currentGame == SGMDE ||
+        currentGame == SG) {
       scanCreateEnableHook("game", "sg0DrawGlyph3",
                            (uintptr_t*)&gameExeSg0DrawGlyph3_Float,
                            (LPVOID)sg0DrawGlyph3HookFloat,
@@ -3527,7 +3528,7 @@ unsigned int sg0DrawGlyph3HookFloat(int textureId, int maskTextureId,
 unsigned int sg0DrawGlyph3Hook(int textureId, int maskTextureId, float tx,
                                float ty, float tw, float th, float sx, float sy,
                                float ex, float ey, int color, int opacity) {
-  if (currentGame == SGLBP || currentGame == SGE) {
+  if (gameExeSg0DrawGlyph3_Float_Real) {
     return gameExeSg0DrawGlyph3_Float_Real(textureId, maskTextureId, tx, ty, tw,
                                            th, sx, sy, ex, ey, color, opacity);
   } else {
