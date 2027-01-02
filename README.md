@@ -6,6 +6,8 @@ As we try to support all games and any possible patches with a single binary, ex
 
 LanguageBarrier source code is [MIT licensed](LanguageBarrier/LICENSE), but due to inclusion of xy-VSFilter, our binaries fall under GPLv2. If this is a problem for you, you must remove the xy-VSFilter dependency by hand.
 
+CHAOS;HEAD NOAH is a 64-bit game: build it with the `x64` platform, every other game uses `x86`.
+
 ## Currently supported games
 
 - STEINS;GATE (Steam – 2016)
@@ -16,3 +18,4 @@ LanguageBarrier source code is [MIT licensed](LanguageBarrier/LICENSE), but due 
 - STEINS;GATE: My Darling's Embrace (Steam – 2019)
 - ROBOTICS;NOTES ELITE (Steam – 2020)
 - ROBOTICS;NOTES DaSH (Steam – 2020)
+- CHAOS;HEAD NOAH (Steam – 2022, GOG – 2022)

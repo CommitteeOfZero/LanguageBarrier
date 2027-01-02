@@ -162,15 +162,31 @@ struct TextRendering {
   void loadCache();
 
   std::unordered_map<uint16_t, FontData> fontData;
+#ifdef _WIN64
+  // Italics have their own entry, so glyphs are stored by index, not character
+  struct charInfo {
+    std::string character;
+    bool italic = false;
+    int index = -1;
+    wchar_t characterutf16 = 0;
+    operator uint16_t() const { return index; }
+  };
+  std::vector<charInfo> fullCharMap;
+  std::vector<charInfo>* currentCharMap;
+  wchar_t charAt(int id) { return fullCharMap[id].characterutf16; }
+  void renderGlyph(FontData* fontData, const charInfo& n, bool measure);
+#else
   std::wstring filteredCharMap;
   std::wstring fullCharMap;
   std::wstring* currentCharMap;
+  wchar_t charAt(int id) { return fullCharMap[id]; }
+  void renderGlyph(FontData* fontData, uint16_t n, bool measure);
+#endif
 
   inline static TextRendering& Get() {
     static TextRendering instance;
     return instance;
   }
-  void renderGlyph(FontData* fontData, uint16_t n, bool measure);
 
   void RenderOutline(FontData* fontData, uint16_t n, bool measure);
 

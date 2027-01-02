@@ -16,7 +16,7 @@ concurrency:
 jobs:
   dinput8:
     runs-on: windows-2022
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: read
       pull-requests: write
@@ -40,15 +40,19 @@ jobs:
           & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" integrate install
 
       - name: Build
-        run: msbuild LanguageBarrier\LanguageBarrier.vcxproj /p:Configuration=dinput8-Release /p:Platform=Win32 "/p:OutDir=$env:GITHUB_WORKSPACE\out\" /m /v:m /nologo
+        run: |
+          foreach ($platform in 'x86', 'x64') {
+            msbuild LanguageBarrier.sln /p:Configuration=dinput8-Release /p:Platform=$platform "/p:OutDir=$env:GITHUB_WORKSPACE\out\$platform\" /m /v:m /nologo
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
 
       - uses: actions/upload-artifact@v7
         id: upload
         with:
           name: dinput8
           path: |
-            out/dinput8.dll
-            out/dinput8.pdb
+            out/*/*.dll
+            out/*/dinput8.pdb
           if-no-files-found: error
 
       - name: Link the build on the PR
@@ -72,8 +76,9 @@ jobs:
 
       - name: Create the release
         run: |
+          zip -r dinput8.zip x86 x64 -x '*.pdb'
           jq -r '.commits[]?.message | split("\n")[0] | select(startswith("Merge ") | not) | "- " + .' "$GITHUB_EVENT_PATH" |
-            gh release create build-${{ github.run_number }} dinput8.dll --target ${{ github.sha }} --notes-file -
+            gh release create build-${{ github.run_number }} dinput8.zip --target ${{ github.sha }} --notes-file -
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

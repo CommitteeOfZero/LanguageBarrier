@@ -404,7 +404,9 @@ void gameInit() {
       config["gamedef"]["gameVideoMiddleware"].get<std::string>() == "cri") {
     criManaModInit();
   } else {
+#ifndef _WIN64
     binkModInit();
+#endif
   }
   gameExeTextureLoadInit1 = sigScan("game", "textureLoadInit1");
   gameExeTextureLoadInit2 = sigScan("game", "textureLoadInit2");
@@ -413,7 +415,13 @@ void gameInit() {
   gameExeGslCreateTexture = sigScan("game", "createTexture");
   gameExeGslCreateTextureCLUT = sigScan("game", "createTextureCLUT");
   if (config["gamedef"]["signatures"]["game"].count("surfaceArray") == 1)
+#ifdef _WIN64
+    surfaceArray = (void*)sigScan("game", "surfaceArray");
+  gameInit64();
+  gameInitCHN();
+#else
     surfaceArray = *(void**)sigScan("game", "surfaceArray");
+#endif
 
   gameExeEarlyInit = (EarlyInitProc)sigScan("game", "earlyInit");
   if (config["gamedef"]["signatures"]["game"].count("useOfPCurrentBgm") == 1)
@@ -550,6 +558,7 @@ void gameInit() {
             (LPVOID)SNDgetPlayLevelHook, (LPVOID*)&gameExeSNDgetPlayLevelReal))
       return;
   }
+#ifndef _WIN64
     gameExeScriptIdsToFileIds =
         (int*)sigScan("game", "useOfScriptIdsToFileIds");
     if (config["gamedef"]["signatures"]["game"].count("useOfAudioPlayers") == 1)
@@ -558,6 +567,7 @@ void gameInit() {
       gameExeMpkObjects = (mpkObject*)sigScan("game", "useOfMpkObjects");
     if (config["gamedef"]["signatures"]["game"].count("useOfFileObjects") == 1)
       gameExeFileObjects = (mgsVFSObject*)sigScan("game", "useOfFileObjects");
+#endif
 
     if (config["patch"].value<bool>("disableUnconfiguredControllers", true)) {
       gameExeControllerGuid = sigScan("game", "useOfControllerGuid");
@@ -686,6 +696,9 @@ int __cdecl earlyInitHook(int unk0, int unk1) {
       gameExePMgsD3D11State =
           (**(MgsD3D11State***)sigScan("game", "useOfMgsD3D11State"));
     }
+#ifdef _WIN64
+    gameEarlyInit64();
+#endif
 
     if (config["patch"].count("useNewTextSystem") == 1 &&
         config["patch"]["useNewTextSystem"].get<bool>() == true) {
@@ -693,11 +706,19 @@ int __cdecl earlyInitHook(int unk0, int unk1) {
       TextRendering::Get().enableReplacement();
     }
 
+#ifdef _WIN64
+    gameExeScrWork = *(int**)sigScan("game", "useOfScrWork");
+#else
     gameExeScrWork = (int*)sigScan("game", "useOfScrWork");
+#endif
     scanCreateEnableHook(
         "game", "exitApplication", (uintptr_t*)&gameExeCloseAllSystems,
         (LPVOID)closeAllSystemsHook, (LPVOID*)&gameExeCloseAllSystemsReal);
 
+#ifdef _WIN64
+    mountC0data64();
+    LanguageBarrierLog("c0data mounted");
+#else
     std::string lbDir =
         WideTo8BitPath(GetGameDirectoryPath() + L"\\languagebarrier");
 
@@ -739,6 +760,7 @@ int __cdecl earlyInitHook(int unk0, int unk1) {
               (LPVOID)&mpkFopenByIdHook, (LPVOID*)&gameExeMpkFopenByIdReal))
         return retval;
     }
+#endif
 
     if (config["patch"]["redoDialogueWordwrap"].get<bool>() == true) {
       dialogueWordwrapInit();
@@ -802,6 +824,9 @@ int __cdecl earlyInitHook(int unk0, int unk1) {
       earlyInitScriptDebuggerHooks();
     }
 
+#ifdef _WIN64
+    focusWindow64();
+#else
     gameExeScreenHeight =
         reinterpret_cast<uint16_t*>(sigScan("game", "ScreenHeight"));
     gameExeScreenWidth =
@@ -811,6 +836,7 @@ int __cdecl earlyInitHook(int unk0, int unk1) {
                               (LPVOID)&DrawTriangleList,
                               (LPVOID*)&gameExeDrawTriangleListReal))
       return retval;
+#endif
   } catch (std::exception& e) {
     MessageBoxA(NULL, e.what(), "LanguageBarrier exception", MB_ICONSTOP);
   }
@@ -1170,7 +1196,9 @@ void gameLoadTexture(uint16_t textureId, void* buffer, size_t sz) {
              "sg0") {
     ((Sg0GslPngLoadProc)gameExeGslPngload)(textureId, buffer, sz, 0, 0);
   } else if (config["gamedef"]["gslPngLoadVersion"].get<std::string>() ==
-             "rn") {
+                 "rn" ||
+             config["gamedef"]["gslPngLoadVersion"].get<std::string>() ==
+                 "chn") {
     ((RnGslPngLoadProc)gameExeGslPngload)(textureId, buffer, sz, 1.0f);
     if (textureId == 400) {
       return;
@@ -1178,6 +1206,7 @@ void gameLoadTexture(uint16_t textureId, void* buffer, size_t sz) {
   }
 }
 
+#ifndef _WIN64
 // returns an archive object
 mpkObject* gameMountMpk(char const* mountpoint, char const* directory,
                         char const* filename) {
@@ -1195,6 +1224,7 @@ mpkObject* gameMountMpk(char const* mountpoint, char const* directory,
   }
   return (mpkObject*)retval;
 }
+#endif
 void gameSetBgm(uint32_t fileId, bool shouldLoop) {
   // There are probably nicer ways of doing this, but this is the easiest one
   // that avoids a race

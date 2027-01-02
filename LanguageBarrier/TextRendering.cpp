@@ -9,6 +9,17 @@
 #include <codecvt>
 #include <freetype/ftdriver.h>
 #include <freetype/ftmodapi.h>
+
+#ifdef _WIN64
+#define NUM_WIDTHS 400
+#define FT2_SCALING 0.85
+#define HAS_OUTLINES false
+#else
+#define NUM_WIDTHS 351
+#define FT2_SCALING 1
+#define HAS_OUTLINES true
+#endif
+
 void to_json(nlohmann::json& j, const FontGlyph& p) {
   j = nlohmann::json{{"a", p.advance}, {"x", p.x},    {"y", p.y},
                      {"t", p.top},     {"l", p.left}, {"r", p.rows},
@@ -27,7 +38,7 @@ void from_json(const nlohmann::json& j, FontGlyph& p) {
 
 void TextRendering::disableReplacement() {
   this->enabled = false;
-  for (int i = 0; i < 351; i++) {
+  for (int i = 0; i < NUM_WIDTHS; i++) {
     this->widthData[i] = originalWidth[i];
     this->widthData2[i] = originalWidth2[i];
   }
@@ -35,7 +46,7 @@ void TextRendering::disableReplacement() {
 
 void TextRendering::enableReplacement() {
   this->enabled = true;
-  for (int i = 0; i < 351; i++) {
+  for (int i = 0; i < NUM_WIDTHS; i++) {
     this->widthData[i] = newWidth[i];
     this->widthData2[i] = newWidth2[i];
   }
@@ -61,6 +72,7 @@ void TextRendering::Init(void* widthData, void* widthData2,
 
   this->language = language;
 
+#ifndef _WIN64
   filteredCharMap.reserve(fullCharMap.length());
   initFT(32);
   for (int i = 0; i < fullCharMap.length(); i++) {
@@ -75,13 +87,25 @@ void TextRendering::Init(void* widthData, void* widthData2,
   currentCharMap = &filteredCharMap;
 
   this->NUM_GLYPHS = filteredCharMap.length();
-  memcpy(originalWidth, widthData, 351);
-  memcpy(originalWidth2, widthData2, 351);
+#endif
+  memcpy(originalWidth, widthData, NUM_WIDTHS);
+  memcpy(originalWidth2, widthData2, NUM_WIDTHS);
   this->widthData = (uint8_t*)widthData;
   this->widthData2 = (uint8_t*)widthData2;
   this->getFont(32, true);
 
-  for (int i = 0; i < 351; i++) {
+#ifdef _WIN64
+  DWORD oldProtect;
+  VirtualProtect(widthData, NUM_WIDTHS, PAGE_READWRITE, &oldProtect);
+  VirtualProtect(widthData2, NUM_WIDTHS, PAGE_READWRITE, &oldProtect);
+  for (int i = 0; i < fullCharMap.size(); i++) {
+    if (fullCharMap[i].index >= 0)
+      widths[i] =
+          this->getFont(32, true)->getGlyphInfo(i, FontType::Regular)->advance;
+  }
+#endif
+
+  for (int i = 0; i < NUM_WIDTHS; i++) {
     newWidth[i] =
         this->getFont(32, true)->getGlyphInfo(i, FontType::Regular)->advance;
     newWidth2[i] = newWidth[i];
@@ -97,11 +121,27 @@ void TextRendering::Init(void* widthData, void* widthData2,
 }
 
 void TextRendering::LoadCharset() {
+#ifdef _WIN64
+  const auto& charset = lb::config["patch"]["extendedcharset"];
+  std::wstring_convert<std::codecvt_utf8_utf16<wchar_t>> converter;
+  for (const auto& it : charset.items()) {
+    charInfo c;
+    c.index = std::stoi(it.key(), nullptr, 16);
+    c.character = it.value()["text"].get<std::string>();
+    c.characterutf16 = converter.from_bytes(c.character)[0];
+    c.italic =
+        it.value().value("italic", false) && !it.value().value("regular", false);
+
+    if (c.index >= fullCharMap.size()) fullCharMap.resize(c.index + 1);
+    fullCharMap[c.index] = c;
+  }
+#else
   if (lb::config["patch"].count("charset") > 0) {
     auto charset = lb::config["patch"]["charset"].get<std::string>();
     std::wstring_convert<std::codecvt_utf8_utf16<wchar_t>> converter;
     fullCharMap = converter.from_bytes(charset.c_str());
   }
+#endif
 }
 
 struct TextSize {
@@ -115,14 +155,15 @@ void TextRendering::buildFont(int fontSize, bool measure) {
   this->fontData[fontSize] = FontData();
   auto fontData = &this->fontData[fontSize];
   fontData->lang = this->language;
-  NUM_GLYPHS = currentCharMap->length();
+  NUM_GLYPHS = currentCharMap->size();
   if (!measure) {
     fontData->fontTexture.Initialize2D(
         DXGI_FORMAT::DXGI_FORMAT_A8_UNORM, FONT_CELL_SIZE * GLYPHS_PER_ROW,
         FONT_CELL_SIZE * ceil((float)NUM_GLYPHS / GLYPHS_PER_ROW), 1, 1);
-    fontData->outlineTexture.Initialize2D(
-        DXGI_FORMAT::DXGI_FORMAT_A8_UNORM, FONT_CELL_SIZE * GLYPHS_PER_ROW,
-        FONT_CELL_SIZE * ceil((float)NUM_GLYPHS / GLYPHS_PER_ROW), 1, 1);
+    if (HAS_OUTLINES)
+      fontData->outlineTexture.Initialize2D(
+          DXGI_FORMAT::DXGI_FORMAT_A8_UNORM, FONT_CELL_SIZE * GLYPHS_PER_ROW,
+          FONT_CELL_SIZE * ceil((float)NUM_GLYPHS / GLYPHS_PER_ROW), 1, 1);
   }
   int num = 1;
   int mipIndex = 0;
@@ -208,7 +249,7 @@ void TextRendering::buildFont(int fontSize, bool measure) {
 
   int cellSize = FONT_CELL_SIZE / num;
 
-  FT_Set_Pixel_Sizes(this->ftFace, 0, fontSize / num);
+  FT_Set_Pixel_Sizes(this->ftFace, 0, fontSize * FT2_SCALING / num);
 
   if (this->fontData.find(fontSize / num) == this->fontData.end()) {
     this->fontData[fontSize / num] = FontData();
@@ -226,12 +267,13 @@ void TextRendering::buildFont(int fontSize, bool measure) {
     fontMip = (DirectX::Image*)fontData->fontTexture.GetImage(mipIndex, 0, 0);
 
     rgbaPixels = (uint8_t*)fontMip->pixels;
-    memset(outlineMip->pixels, 0, outlineMip->rowPitch * outlineMip->height);
+    if (HAS_OUTLINES)
+      memset(outlineMip->pixels, 0, outlineMip->rowPitch * outlineMip->height);
     memset(fontMip->pixels, 0, fontMip->rowPitch * fontMip->height);
   }
   int characterCount = 0;
 
-  for (int i = 0; i < currentCharMap->length(); i++) {
+  for (int i = 0; i < currentCharMap->size(); i++) {
     const auto& glyph =
         fontData->getGlyphInfoByChar(currentCharMap->at(i), FontType::Regular);
     fontData->size = fontSize;
@@ -259,10 +301,10 @@ void TextRendering::buildFont(int fontSize, bool measure) {
     }
   }
   characterCount = 0;
-  if (!measure) {
+  if (HAS_OUTLINES && !measure) {
     rgbaPixels = (uint8_t*)outlineMip->pixels;
   }
-  for (int i = 0; i < currentCharMap->length(); i++) {
+  for (int i = 0; HAS_OUTLINES && i < currentCharMap->size(); i++) {
     const auto& glyph =
         fontData->getGlyphInfoByChar(currentCharMap->at(i), FontType::Outline);
     if (glyph->x == -1 && glyph->y == -1) {
@@ -306,10 +348,11 @@ void TextRendering::buildFont(int fontSize, bool measure) {
                     fontData->fontTexture.GetImageCount(),
                     fontData->fontTexture.GetMetadata(),
                     DirectX::DDS_FLAGS_NONE, fontData->texture);
-    SaveToDDSMemory(fontData->outlineTexture.GetImages(),
-                    fontData->outlineTexture.GetImageCount(),
-                    fontData->outlineTexture.GetMetadata(),
-                    DirectX::DDS_FLAGS_NONE, fontData->texture2);
+    if (HAS_OUTLINES)
+      SaveToDDSMemory(fontData->outlineTexture.GetImages(),
+                      fontData->outlineTexture.GetImageCount(),
+                      fontData->outlineTexture.GetMetadata(),
+                      DirectX::DDS_FLAGS_NONE, fontData->texture2);
     wchar_t fileName[260];
     wsprintf(fileName, L"LanguageBarrier/fonts/font_%02d.dds", fontSize);
     SaveToDDSFile(fontData->fontTexture.GetImages(),
@@ -317,18 +360,19 @@ void TextRendering::buildFont(int fontSize, bool measure) {
                   fontData->fontTexture.GetMetadata(), DirectX::DDS_FLAGS_NONE,
                   fileName);
     wsprintf(fileName, L"LanguageBarrier/fonts/outline_%02d.dds", fontSize);
-    SaveToDDSFile(fontData->outlineTexture.GetImages(),
-                  fontData->outlineTexture.GetImageCount(),
-                  fontData->outlineTexture.GetMetadata(),
-                  DirectX::DDS_FLAGS_NONE, fileName);
+    if (HAS_OUTLINES)
+      SaveToDDSFile(fontData->outlineTexture.GetImages(),
+                    fontData->outlineTexture.GetImageCount(),
+                    fontData->outlineTexture.GetMetadata(),
+                    DirectX::DDS_FLAGS_NONE, fileName);
 
     if (lb::SurfaceWrapper::getTexPtr(surfaceArray, FONT_TEXTURE_ID, 0) ==
         nullptr) {
       lb::gameLoadTexture(FONT_TEXTURE_ID, fontData->texture.GetBufferPointer(),
                           fontData->texture.GetBufferSize());
     }
-    if (lb::SurfaceWrapper::getTexPtr(surfaceArray, OUTLINE_TEXTURE_ID, 0) ==
-        nullptr) {
+    if (HAS_OUTLINES && lb::SurfaceWrapper::getTexPtr(
+                            surfaceArray, OUTLINE_TEXTURE_ID, 0) == nullptr) {
       lb::gameLoadTexture(OUTLINE_TEXTURE_ID,
                           fontData->texture2.GetBufferPointer(),
                           fontData->texture2.GetBufferSize());
@@ -347,6 +391,8 @@ void TextRendering::initFT(int fontSize) {
     if (FT_Init_FreeType(&this->ftLibrary)) {
     }
   }
+
+  fontSize *= FT2_SCALING;
 
   FT_Init_FreeType(&ftLibrary);
 
@@ -373,12 +419,13 @@ void TextRendering::loadTexture(int fontSize) {
       this->fontData[fontSize].fontTexture.GetImageCount(),
       this->fontData[fontSize].fontTexture.GetMetadata(),
       (ID3D11Resource**)&this->fontData[fontSize].fontTexturePtr);
-  result = DirectX::CreateTexture(
-      gameExePMgsD3D11State->pid3d11deviceC,
-      this->fontData[fontSize].outlineTexture.GetImages(),
-      this->fontData[fontSize].outlineTexture.GetImageCount(),
-      this->fontData[fontSize].outlineTexture.GetMetadata(),
-      (ID3D11Resource**)&this->fontData[fontSize].outlineTexturePtr);
+  if (HAS_OUTLINES)
+    result = DirectX::CreateTexture(
+        gameExePMgsD3D11State->pid3d11deviceC,
+        this->fontData[fontSize].outlineTexture.GetImages(),
+        this->fontData[fontSize].outlineTexture.GetImageCount(),
+        this->fontData[fontSize].outlineTexture.GetMetadata(),
+        (ID3D11Resource**)&this->fontData[fontSize].outlineTexturePtr);
   rscViewDesc.Format = DXGI_FORMAT_A8_UNORM;
   rscViewDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
   rscViewDesc.Buffer.NumElements = 1;
@@ -387,9 +434,14 @@ void TextRendering::loadTexture(int fontSize) {
   result = gameExePMgsD3D11State->pid3d11deviceC->CreateShaderResourceView(
       this->fontData[fontSize].fontTexturePtr, &rscViewDesc,
       &this->fontData[fontSize].fontShaderRscView);
-  result = gameExePMgsD3D11State->pid3d11deviceC->CreateShaderResourceView(
-      this->fontData[fontSize].outlineTexturePtr, &rscViewDesc,
-      &this->fontData[fontSize].outlineShaderRscView);
+  if (HAS_OUTLINES) {
+    result = gameExePMgsD3D11State->pid3d11deviceC->CreateShaderResourceView(
+        this->fontData[fontSize].outlineTexturePtr, &rscViewDesc,
+        &this->fontData[fontSize].outlineShaderRscView);
+  } else {
+    this->fontData[fontSize].outlineTexturePtr = nullptr;
+    this->fontData[fontSize].outlineShaderRscView = nullptr;
+  }
 }
 
 void TextRendering::saveCache() {
@@ -437,9 +489,10 @@ void TextRendering::loadCache() {
         }
         wsprintf(fileName, L"languagebarrier/fonts/outline_%02d.dds",
                  it->first);
-        g = DirectX::LoadFromDDSFile(
-            fileName, DirectX::DDS_FLAGS::DDS_FLAGS_NONE, nullptr,
-            this->fontData[size].outlineTexture);
+        if (HAS_OUTLINES)
+          g = DirectX::LoadFromDDSFile(
+              fileName, DirectX::DDS_FLAGS::DDS_FLAGS_NONE, nullptr,
+              this->fontData[size].outlineTexture);
         if (g != S_OK) {
           this->fontData.clear();
 
@@ -459,8 +512,13 @@ void TextRendering::loadCache() {
           lb::gameLoadTexture(FONT_TEXTURE_ID,
                               fontData->texture.GetBufferPointer(),
                               fontData->texture.GetBufferSize());
+#ifdef _WIN64
+          lb::SurfaceWrapper::setTexPtr(surfaceArray, FONT_TEXTURE_ID, 0,
+                                        fontData->fontTexturePtr);
+#endif
         }
-        if (lb::SurfaceWrapper::getTexPtr(surfaceArray, OUTLINE_TEXTURE_ID,
+        if (HAS_OUTLINES &&
+            lb::SurfaceWrapper::getTexPtr(surfaceArray, OUTLINE_TEXTURE_ID,
                                           0) == nullptr) {
           dummy.Initialize2D(DXGI_FORMAT::DXGI_FORMAT_A8_UNORM, 1, 1, 1, 1);
           SaveToDDSMemory(dummy.GetImages(), dummy.GetImageCount(),
@@ -481,12 +539,23 @@ void TextRendering::loadCache() {
   return;
 }
 
+#ifdef _WIN64
+void TextRendering::renderGlyph(FontData* fontData, const charInfo& n,
+                                bool measure) {
+  const wchar_t character = n.characterutf16;
+#else
 void TextRendering::renderGlyph(FontData* fontData, uint16_t n, bool measure) {
+  const uint16_t character = n;
+#endif
   FT_Long glyph_index;
   FT_Glyph glyph;
   FT_Face face = this->ftFace;
 
-  glyph_index = FT_Get_Char_Index(face, n);
+  glyph_index = FT_Get_Char_Index(face, character);
+#ifdef _WIN64
+  FT_Matrix slant = {65536, 65536 / 3, 0, 65536};
+  FT_Set_Transform(face, n.italic ? &slant : nullptr, nullptr);
+#endif
   if (FT_Load_Glyph(face, glyph_index, FT_LOAD_TARGET_LIGHT)) {
     return;
   }
@@ -509,7 +578,7 @@ void TextRendering::renderGlyph(FontData* fontData, uint16_t n, bool measure) {
   const auto& glyphData = &fontData->glyphData.glyphMap[n];
 
   glyphData->advance = face->glyph->advance.x / 64;
-  if (n == ' ') {
+  if (character == ' ') {
     glyphData->advance = 13 * fontData->size / 32.0f;
   }
   glyphData->rows = face->glyph->bitmap.rows;
@@ -583,8 +652,9 @@ void TextRendering::replaceFontSurface(int size) {
   if (currentSize == size) return;
   auto currentFontData = this->getFont(size, false);
 
-  if (lb::SurfaceWrapper::getTexPtr(surfaceArray, OUTLINE_TEXTURE_ID, 0) ==
-          nullptr &&
+  if (lb::SurfaceWrapper::getTexPtr(
+          surfaceArray, HAS_OUTLINES ? OUTLINE_TEXTURE_ID : FONT_TEXTURE_ID,
+          0) == nullptr &&
       currentFontData->texture.GetBufferPointer() != nullptr) {
     lb::gameLoadTexture(FONT_TEXTURE_ID,
                         currentFontData->texture.GetBufferPointer(),

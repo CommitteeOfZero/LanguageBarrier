@@ -119,6 +119,48 @@ int __cdecl sgmdeDrawTextAsciiHook(int textureId,               // a1
                                           unsigned int maxChars);
 }  // namespace lb
 
+// this is my own, not from the game
+typedef struct {
+  int lines;
+  int length;
+  int textureStartX[lb::MAX_PROCESSED_STRING_LENGTH];
+  int textureStartY[lb::MAX_PROCESSED_STRING_LENGTH];
+  int textureWidth[lb::MAX_PROCESSED_STRING_LENGTH];
+  int textureHeight[lb::MAX_PROCESSED_STRING_LENGTH];
+  int displayStartX[lb::MAX_PROCESSED_STRING_LENGTH];
+  int displayStartY[lb::MAX_PROCESSED_STRING_LENGTH];
+  int displayEndX[lb::MAX_PROCESSED_STRING_LENGTH];
+  int displayEndY[lb::MAX_PROCESSED_STRING_LENGTH];
+  int color[lb::MAX_PROCESSED_STRING_LENGTH];
+  int glyph[lb::MAX_PROCESSED_STRING_LENGTH];
+  uint8_t linkNumber[lb::MAX_PROCESSED_STRING_LENGTH];
+  int linkCharCount;
+  int linkCount;
+  int curLinkNumber;
+  int curColor;
+  int usedLineLength;
+  bool error;
+  wchar_t text[lb::MAX_PROCESSED_STRING_LENGTH];
+  wchar_t textutf16[lb::MAX_PROCESSED_STRING_LENGTH];
+} ProcessedSc3String_t;
+
+// also my own
+typedef struct {
+  char* start;
+  char* end;
+  uint16_t cost;
+  bool startsWithSpace;
+  bool endsWithLinebreak;
+} StringWord_t;
+
+struct MultiplierData {
+  float xOffset = 1.0f;
+  float yOffset = 1.0f;
+  float textureHeight = 1.0f;
+  float textureWidth = 1.0f;
+  float displayYOffset = 0.0f;
+};
+
 #endif  // !__GAMETEXT_H__
 
 void helpDispAlphaFixHook(int a1);

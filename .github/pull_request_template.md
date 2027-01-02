@@ -1,5 +1,6 @@
 Tested + no reg on:
 
+- [ ] CHAOS;HEAD NOAH
 - [ ] STEINS;GATE HD
 - [ ] STEINS;GATE ELITE
 - [ ] STEINS;GATE: My Darling's Embrace

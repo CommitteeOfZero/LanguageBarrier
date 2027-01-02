@@ -4,6 +4,7 @@
     "baseline": "ef7dbf94b9198bc58f45951adcf1f041fcbc5ea0",
     "repository": "https://github.com/microsoft/vcpkg"
   },
+  "overlay-triplets": ["./triplets"],
   "registries": [
     {
       "kind": "artifact",

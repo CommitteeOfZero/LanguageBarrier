@@ -17,40 +17,6 @@
 #include "Hooking.h"
 #include "HookTypes.h"
 #include <imgui.h>
-// this is my own, not from the game
-typedef struct {
-  int lines;
-  int length;
-  int textureStartX[lb::MAX_PROCESSED_STRING_LENGTH];
-  int textureStartY[lb::MAX_PROCESSED_STRING_LENGTH];
-  int textureWidth[lb::MAX_PROCESSED_STRING_LENGTH];
-  int textureHeight[lb::MAX_PROCESSED_STRING_LENGTH];
-  int displayStartX[lb::MAX_PROCESSED_STRING_LENGTH];
-  int displayStartY[lb::MAX_PROCESSED_STRING_LENGTH];
-  int displayEndX[lb::MAX_PROCESSED_STRING_LENGTH];
-  int displayEndY[lb::MAX_PROCESSED_STRING_LENGTH];
-  int color[lb::MAX_PROCESSED_STRING_LENGTH];
-  int glyph[lb::MAX_PROCESSED_STRING_LENGTH];
-  uint8_t linkNumber[lb::MAX_PROCESSED_STRING_LENGTH];
-  int linkCharCount;
-  int linkCount;
-  int curLinkNumber;
-  int curColor;
-  int usedLineLength;
-  bool error;
-  wchar_t text[lb::MAX_PROCESSED_STRING_LENGTH];
-  wchar_t textutf16[lb::MAX_PROCESSED_STRING_LENGTH];
-} ProcessedSc3String_t;
-
-// also my own
-typedef struct {
-  char* start;
-  char* end;
-  uint16_t cost;
-  bool startsWithSpace;
-  bool endsWithLinebreak;
-} StringWord_t;
-
 typedef struct __declspec(align(4)) {
   int linkNumber;
   int displayX;
@@ -133,14 +99,6 @@ namespace {
 lb::Hook<drawMde_t>* g_drawMde = nullptr;
 lb::Hook<helpDisp_t>* g_helpDisp = nullptr;
 }  // namespace
-
-struct MultiplierData {
-  float xOffset = 1.0f;
-  float yOffset = 1.0f;
-  float textureHeight = 1.0f;
-  float textureWidth = 1.0f;
-  float displayYOffset = 0.0f;
-};
 
 typedef int(__cdecl* gslFillHookProc)(int id, int a1, int a2, int a3, int a4,
                                       int r, int g, int b, int a);
@@ -421,7 +379,7 @@ static uintptr_t gameExeCcBacklogNamePosAdjustRet = NULL;  // = 0x00454FEF
 
 static uint8_t* gameExeGlyphWidthsFont1 = NULL;  // = (uint8_t *)0x52C7F0;
 static uint8_t* gameExeGlyphWidthsFont2 = NULL;  // = (uint8_t *)0x52E058;
-static int* gameExeColors = NULL;                // = (int *)0x52E1E8;
+int* gameExeColors = NULL;                // = (int *)0x52E1E8;
 static uint8_t* gameExeLookUpTable = NULL;       // = (int *)0x52E1E8;
 
 static int8_t* gameExeBacklogHighlightHeight = NULL;  // = (int8_t *)0x435DD4;
@@ -432,13 +390,16 @@ static int* gameExeCcBacklogLineHeights =
     NULL;  // = (int*)0x017FA560; (CHAOS;CHILD)
 static void* gameExeCcBacklogHighlightDrawRet = NULL;
 
-static uint8_t widths[lb::TOTAL_NUM_FONT_CELLS];
+extern "C" {
+uint8_t widths[lb::TOTAL_NUM_FONT_CELLS];
+}
 static float SPLIT_FONT_OUTLINE_A_HEIGHT;
 
 static std::string* fontBuffers[3] = {0};
 
 static char* tipContent;
 
+#ifndef _WIN64
 // MSVC doesn't like having these inside namespaces
 __declspec(naked) void dialogueLayoutWidthLookup1Hook() {
   __asm {
@@ -565,6 +526,7 @@ __declspec(naked) void ccSteamBacklogNamePosAdjustHook() {
 		jmp gameExeCcBacklogNamePosAdjustRet
   }
 }
+#endif
 
 int* TextNum;
 char** viewMessageList;
@@ -810,6 +772,7 @@ int __cdecl gslFillHook(int id, int a1, int a2, int a3, int a4, int r, int g,
 GameID currentGame;
 bool UseNewTextSystem = false;
 
+#ifndef _WIN64
 void gameTextInit() {
   auto& gameName = configGetGameName();
   if (gameName == std::string("STEINS;GATE")) currentGame = SG;
@@ -1442,6 +1405,7 @@ void gameTextInit() {
     memcpy(gameExeGlyphWidthsFont2, widths, GLYPH_RANGE_FULLWIDTH_START);
   }
 }
+#endif
 
 void fixSkipRN() {
   viewMessageList = *(char***)sigScan("game", "ViewedMsgArray");
@@ -1586,7 +1550,7 @@ int __cdecl dialogueLayoutRelatedHook(int unk0, int* unk1, int* unk2, int unk3,
             uint32_t currentChar =                                             \
                 page->glyphCol[i] +                                            \
                 page->glyphRow[i] * TextRendering::Get().GLYPHS_PER_ROW;       \
-            wchar_t cChar = TextRendering::Get().fullCharMap[currentChar];     \
+            wchar_t cChar = TextRendering::Get().charAt(currentChar);          \
             const auto glyphInfo =                                             \
                 TextRendering::Get()                                           \
                     .getFont(page->glyphDisplayHeight[i] * 1.5f, false)        \
@@ -1738,6 +1702,9 @@ void semiTokeniseSc3String(char* sc3string, std::list<StringWord_t>& words,
       case 9:
       case 0xB:
       case 0x1E:
+#ifdef _WIN64
+      case 0x1F:
+#endif
         sc3string++;
         break;
       default:
@@ -2607,10 +2574,14 @@ float addCharacter(ProcessedSc3String_t* result, int baseGlyphSize, int glyphId,
                    int yOffset, int currentColor, int lineHeight,
                    const MultiplierData* mData) {
   int i = result->length;
+#ifdef _WIN64
+  const auto& fontData = TextRendering::Get().getFont(baseGlyphSize, true);
+#else
   const auto& fontData = TextRendering::Get().getFont(baseGlyphSize, false);
+#endif
   wchar_t character = TextRendering::Get().fullCharMap.size() == 0
                           ? wchar_t(0)
-                          : TextRendering::Get().fullCharMap[glyphId];
+                          : TextRendering::Get().charAt(glyphId);
   result->text[i] = character;
   if (curLinkNumber != NOT_A_LINK) {
     result->linkCharCount++;
@@ -2749,12 +2720,14 @@ void processSc3TokenList(int xOffset, int yOffset, int lineLength,
         curLineLength = prevLineLength;
         curLinkNumber = NOT_A_LINK;
 
+#ifndef _WIN64
         for (int i = 0; i < 3; i++) {
           addCharacter(result, baseGlyphSize,
                        TextRendering::Get().fullCharMap.find('.'),
                        lineCount - 1, curLinkNumber, false, 1.0, xOffset,
                        curLineLength, yOffset, currentColor, lineHeight, mData);
         }
+#endif
         words.erase(++it, words.end());
       } else {
         words.erase(words.begin(), it);
@@ -2779,6 +2752,11 @@ void processSc3TokenList(int xOffset, int yOffset, int lineLength,
           sc3.pc = reinterpret_cast<uint8_t*>(sc3string) + 1;
           gameExeSc3Eval(&sc3, &sc3evalResult);
           sc3string = (char*)sc3.pc;
+#ifdef _WIN64
+          if (sc3evalResult == 255) sc3evalResult = gameExeScrWork[2166];
+          if (sc3evalResult == 254) sc3evalResult = gameExeScrWork[2167];
+          if (sc3evalResult == 253) sc3evalResult = gameExeScrWork[2168];
+#endif
           if (color)
             currentColor = gameExeColors[2 * sc3evalResult];
           else
@@ -2794,6 +2772,10 @@ void processSc3TokenList(int xOffset, int yOffset, int lineLength,
           break;
         case 0x1E:
           sc3string++;
+#ifdef _WIN64
+        case 0x1F:
+          sc3string++;
+#endif
           break;
         default:
           int glyphId = (uint8_t)sc3string[1] + ((c & 0x7f) << 8);
@@ -2810,7 +2792,7 @@ void processSc3TokenList(int xOffset, int yOffset, int lineLength,
             int i = result->length;
             wchar_t character = TextRendering::Get().fullCharMap.size() == 0
                                     ? wchar_t(0)
-                                    : TextRendering::Get().fullCharMap[glyphId];
+                                    : TextRendering::Get().charAt(glyphId);
             result->text[i] = character;
             if (result->lines >= lineCount) break;
             if (curLinkNumber != NOT_A_LINK) {
@@ -3009,13 +2991,7 @@ signed int drawSingleTextLineHook(int textureId, int startX, signed int startY,
                                   signed int maxLength, int color,
                                   int glyphSize, signed int opacity) {
   // yolo
-  uintptr_t retaddr;
-  __asm {
-			push eax
-			mov eax, [ebp + 4]
-			mov retaddr, eax
-			pop eax
-  }
+  uintptr_t retaddr = (uintptr_t)_ReturnAddress();
   auto fixIter = retAddrToSingleLineFixes.find(retaddr);
   if (fixIter != retAddrToSingleLineFixes.end()) {
     startX += fixIter->second.dx;
