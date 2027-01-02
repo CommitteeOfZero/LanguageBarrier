@@ -1,6 +1,7 @@
 #include "Game64.h"
 #include <optional>
 #include "Config.h"
+#include "CustomInputCHN.h"
 #include "Script.h"
 #include "SigScan.h"
 
@@ -409,6 +410,8 @@ void gameInitCHN() {
   scanCreateEnableHook("game", "SCRcomAlbum", (uintptr_t*)&gameExeSCRcomAlbum,
                        (LPVOID)SCRcomAlbumHook,
                        (LPVOID*)&gameExeSCRcomAlbumReal);
+
+  chn::customInputInit();
 }
 
 }  // namespace lb

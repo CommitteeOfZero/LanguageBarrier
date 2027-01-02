@@ -224,7 +224,6 @@ namespace lb {
 void gameInit64();
 void gameEarlyInit64();
 void mountC0data64();
-void focusWindow64();
 void gameInitCHN();
 
 BOOL GetFlag(unsigned int flagId);

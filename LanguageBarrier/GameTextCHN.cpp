@@ -270,7 +270,9 @@ static int __cdecl dialogueLayoutRelatedCHNHook(char* a1, unsigned int a2,
                       TIP_REIMPL_GLYPH_SIZE, &str, false, COORDS_MULTIPLIER, -1,
                       NOT_A_LINK, 0, TIP_REIMPL_GLYPH_SIZE * 1.5f, &mData);
 
-  gameExeTipContentHeight = str.displayStartY[str.length - 1];
+  gameExeTipContentHeight =
+      (str.displayStartY[str.length - 1] + TIP_REIMPL_GLYPH_SIZE * 1.5f) /
+      COORDS_MULTIPLIER;
   return 1;
 }
 
@@ -611,6 +613,11 @@ static __int64 __fastcall drawSpriteMaskCHNHook(__int64 a1, __int64 a2,
   return ret;
 }
 
+static const uint16_t BACKLOG_NAME_START = 0x8001;
+static const uint16_t BACKLOG_NAME_END = 0x8002;
+static const uint16_t BACKLOG_RUBY_START = 0x800A;
+static const uint16_t BACKLOG_RUBY_END = 0x800B;
+
 static void setBacklogContentCHN() {
   gameExeSetBacklogContentReal();
   if (!GetFlag(801)) return;
@@ -618,7 +625,8 @@ static void setBacklogContentCHN() {
   int voicedCount = 0;
 
   for (int i = 0; i < *BacklogLineBufUse; i++) {
-    if ((short)BacklogText[BacklogLineBufSize[BacklogDispLinePos[i]]] < 0) {
+    if (BacklogText[BacklogLineBufSize[BacklogDispLinePos[i]]] ==
+        BACKLOG_NAME_START) {
       *BacklogDispMax += 45;
       voicedCount++;
     }
@@ -642,13 +650,13 @@ static void __fastcall sub_1400443B0(__int64 a1, __int64 a2, __int64 a3, int a4,
   uint32_t lineCount = *BacklogLineBufUse;
   int v53 = 0;  // Render state flag
 
-  // Render special lines (starting with negative character)
+  // Render name tags
   if (GetFlag(801)) {
     for (uint32_t i = 0; i < lineCount; i++) {
       int lineIndex = BacklogDispLinePos[i];
       int textStart = BacklogLineBufSize[lineIndex];
 
-      if ((short)BacklogText[textStart] < 0) {
+      if (BacklogText[textStart] == BACKLOG_NAME_START) {
         int baseY = BacklogDispLinePosY[i] + BACKLOG_START_Y - *BacklogDispPos -
                     LINE_HEIGHT_OFFSET;
         int xPos = BACKLOG_START_X;
@@ -661,7 +669,8 @@ static void __fastcall sub_1400443B0(__int64 a1, __int64 a2, __int64 a3, int a4,
         for (uint32_t charIndex = textStart + 1;
              (short)BacklogText[charIndex] > 0; charIndex++) {
           uint16_t charCode = BacklogText[charIndex];
-          int charY = baseY + BacklogTextPos[charIndex * 2 + 1];
+          // The original Y position is only offset if there's ruby text under it
+          int charY = baseY;
 
           // CORRECTED: Use charIndex for size calculation
           float fontSize =
@@ -721,6 +730,8 @@ static void __fastcall sub_1400443B0(__int64 a1, __int64 a2, __int64 a3, int a4,
       if (baseY + lineHeight > 46 && baseY < 646) {
         xPos = BACKLOG_START_X;
         bool isNameTag = false;
+        bool isRuby = false;
+        int rubyOffsetX = 0;
         int charIndex = textStart;
 
         // Keep value between loops to detect newline
@@ -741,10 +752,16 @@ static void __fastcall sub_1400443B0(__int64 a1, __int64 a2, __int64 a3, int a4,
             // Skip rendering if font size is invalid
             if (fontSize <= 0.0f) continue;
 
-            // Reset position
-            int tmp = baseY + BacklogTextPos[charIndex * 2 + 1];
-            xPos = charY != tmp ? BACKLOG_START_X : xPos;
-            charY = tmp;
+            const int gameX = BacklogTextPos[charIndex * 2] * SCALE_FACTOR;
+            const int glyphY = baseY + BacklogTextPos[charIndex * 2 + 1];
+            if (!isRuby) {
+              // Reset position
+              if (charY != glyphY) xPos = BACKLOG_START_X;
+              charY = glyphY;
+              rubyOffsetX = xPos - gameX;
+            }
+            // Ruby keeps its original position relative to the text under it
+            const int glyphX = isRuby ? gameX + rubyOffsetX : xPos;
 
             TextRendering::Get().replaceFontSurface(fontSize);
             auto* glyph = TextRendering::Get()
@@ -761,11 +778,11 @@ static void __fastcall sub_1400443B0(__int64 a1, __int64 a2, __int64 a3, int a4,
                 glyph->x,
                 4 * charIndex,  // CORRECTED: Consistent index
                 glyph->x, glyph->y, (float)glyph->width, (float)glyph->rows,
-                xPos + SHADOW_OFFSET * 2 + glyph->left,
-                VERTICAL_OFFSET + charY * SCALE_FACTOR + SHADOW_OFFSET * 2 -
+                glyphX + SHADOW_OFFSET * 2 + glyph->left,
+                VERTICAL_OFFSET + glyphY * SCALE_FACTOR + SHADOW_OFFSET * 2 -
                     glyph->top + fontSize,
-                xPos + SHADOW_OFFSET * 2 + glyph->left + glyph->width,
-                VERTICAL_OFFSET + charY * SCALE_FACTOR + SHADOW_OFFSET * 2 -
+                glyphX + SHADOW_OFFSET * 2 + glyph->left + glyph->width,
+                VERTICAL_OFFSET + glyphY * SCALE_FACTOR + SHADOW_OFFSET * 2 -
                     glyph->top + glyph->rows + fontSize,
                 1947.0f, 0.0f, 6.0f, v53, shadowColor, a7);
 
@@ -774,19 +791,23 @@ static void __fastcall sub_1400443B0(__int64 a1, __int64 a2, __int64 a3, int a4,
                 glyph->x,
                 4 * charIndex,  // CORRECTED: Consistent index
                 glyph->x, glyph->y, (float)glyph->width, (float)glyph->rows,
-                xPos + glyph->left,
-                VERTICAL_OFFSET + charY * SCALE_FACTOR - glyph->top + fontSize,
-                xPos + glyph->left + glyph->width,
-                VERTICAL_OFFSET + charY * SCALE_FACTOR - glyph->top +
+                glyphX + glyph->left,
+                VERTICAL_OFFSET + glyphY * SCALE_FACTOR - glyph->top + fontSize,
+                glyphX + glyph->left + glyph->width,
+                VERTICAL_OFFSET + glyphY * SCALE_FACTOR - glyph->top +
                     glyph->rows + fontSize,
                 1947.0f, 0.0f, 6.0f, v53, mainColor, a7);
 
-            xPos += glyph->advance;
+            if (!isRuby) xPos += glyph->advance;
           } else {
-            if (charCode == 0x8001)
+            if (charCode == BACKLOG_NAME_START)
               isNameTag = true;
-            else if (charCode == 0x8002)
+            else if (charCode == BACKLOG_NAME_END)
               isNameTag = false;
+            else if (charCode == BACKLOG_RUBY_START)
+              isRuby = true;
+            else if (charCode == BACKLOG_RUBY_END)
+              isRuby = false;
           }
         }
       }
@@ -806,9 +827,10 @@ static void __fastcall sub_1400443B0(__int64 a1, __int64 a2, __int64 a3, int a4,
       int textStart = BacklogLineBufSize[BacklogDispLinePos[lineIdx]];
 
       if (baseY + BacklogDispLineSize[lineIdx] > 46 && baseY < 646) {
-        if ((short)BacklogText[textStart] < 0) {
-          while (BacklogText[textStart++] != 0x8002);
+        if (BacklogText[textStart] == BACKLOG_NAME_START) {
+          while (BacklogText[textStart++] != BACKLOG_NAME_END);
         }
+        while ((short)BacklogText[textStart] < 0) textStart++;
 
         // CORRECTED: Use textStart for size calculation
         float fontSize = BacklogTextSize[4 * textStart + 3] * SCALE_FACTOR;

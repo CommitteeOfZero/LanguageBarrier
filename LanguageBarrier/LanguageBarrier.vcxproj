@@ -464,6 +464,7 @@ endlocal</Command>
     <ClInclude Include="CriManaMod.h" />
     <ClInclude Include="CustomInputRND.h" />
     <ClInclude Include="CustomInputCC.h" />
+    <ClInclude Include="CustomInputCHN.h" />
     <ClInclude Include="CustomInputRNE.h" />
     <ClInclude Include="DialogueWordwrap.h" />
     <ClInclude Include="Hooking.h" />
@@ -507,6 +508,7 @@ endlocal</Command>
     <ClCompile Include="Game.cpp" />
     <ClCompile Condition="'$(Platform)'=='x64'" Include="Game64.cpp" />
     <ClCompile Condition="'$(Platform)'=='x64'" Include="GameCHN.cpp" />
+    <ClCompile Condition="'$(Platform)'=='x64'" Include="CustomInputCHN.cpp" />
     <ClCompile Include="GameText.cpp" />
     <ClCompile Condition="'$(Platform)'=='x64'" Include="GameTextCHN.cpp" />
     <ClCompile Include="LanguageBarrier.cpp" />
