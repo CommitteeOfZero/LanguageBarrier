@@ -10,6 +10,16 @@
       "default-features": true,
       "features": [ "win32-binding", "dx9-binding", "dx11-binding", "docking-experimental" ]
     },
-    "better-enums"
+    "better-enums",
+    {
+      "name": "libass",
+      "platform": "x64"
+    }
+  ],
+  "overrides": [
+    {
+      "name": "libass",
+      "version": "0.16.0"
+    }
   ]
 }

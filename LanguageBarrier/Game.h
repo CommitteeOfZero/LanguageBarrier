@@ -43,6 +43,9 @@ struct __declspec(align(4)) MgsD3D9State {
 };
 extern MgsD3D9State* gameExePMgsD3D9State;
 
+#ifdef _WIN64
+struct MgsD3D11State;
+#else
 struct MgsD3D11State {
   uint8_t gap0[12];
   ID3D11Device* pid3d11deviceC;
@@ -52,6 +55,7 @@ struct MgsD3D11State {
   ID3D11DeviceContext* pid3d11deferredcontext1;
   ID3D11DeviceContext* pid3d11deferredcontext2;
 };
+#endif
 extern MgsD3D11State* gameExePMgsD3D11State;
 extern MgsD3D9State* gameExePMgsD3D9State;
 
@@ -215,10 +219,11 @@ bool gameGetBgmShouldPlay();
 void gameSetBgmPaused(bool paused);
 bool gameGetBgmIsPlaying();
 
-enum GameID { CC, SG, SG0, RNE, RND, SGE,SGLBP,SGMDE };
+enum GameID { CC, SG, SG0, RNE, RND, SGE,SGLBP,SGMDE,CHN };
 
 
 
+#ifndef _WIN64
 struct SurfaceWrapper {
   static lb::GameID game;
 
@@ -323,6 +328,11 @@ struct SurfaceWrapper {
     }
   }
 };
+#endif
 }  // namespace lb
+
+#ifdef _WIN64
+#include "Game64.h"
+#endif
 
 #endif  // !__GAME_H__

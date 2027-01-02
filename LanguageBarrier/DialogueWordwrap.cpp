@@ -8,6 +8,7 @@
 #include <string>
 #include <locale>
 #include <codecvt>
+#include "Game.h"
 
 // Linebreaks are allowed *after* type1 punctuation
 // space (63) space (0) 、 。 ． ， ？ ！ 〜 ” ー ） 〕 ］ ｝ 〉 》 」 』 】 ☆ ★
@@ -61,10 +62,16 @@ void dialogueWordwrapInit() {
       (uint16_t*)sigScan("game", "useOfDlgWordwrapString");
   gameExeDlgWordwrapLength = (int*)sigScan("game", "useOfDlgWordwrapLength");
   gameExeDlgWordwrapMask = (uint8_t*)sigScan("game", "useOfDlgWordwrapMask");
+#ifdef _WIN64
+  const uintptr_t base = (uintptr_t)GetModuleHandle(0);
+  gameExeDlgWordwrapString =
+      (uint16_t*)((uintptr_t)gameExeDlgWordwrapString + base);
+  gameExeDlgWordwrapMask += base;
+#endif
   scanCreateEnableHook("game", "dlgWordwrapGenerateMask",
                        (uintptr_t*)&gameExeDlgWordwrapGenerateMask,
                        (LPVOID)dlgWordwrapGenerateMaskHook,
-                       (LPVOID*)gameExeDlgWordwrapGenerateMaskReal);
+                       (LPVOID*)&gameExeDlgWordwrapGenerateMaskReal);
 
   if (config["patch"].count("useNewTextSystem") == 1 &&
       config["patch"]["useNewTextSystem"].get<bool>() == true) {
@@ -77,16 +84,16 @@ void dialogueWordwrapInit() {
     std::wstring type2_punct = converter.from_bytes(input2);
 
     for (auto character : type1_punct) {
-      for (int i = 0; i < TextRendering::Get().fullCharMap.length(); i++) {
-        if (TextRendering::Get().fullCharMap[i] == character)
+      for (int i = 0; i < TextRendering::Get().fullCharMap.size(); i++) {
+        if (TextRendering::Get().charAt(i) == character)
           type1_punctuation.insert(i);
       }
     }
     type1_punctuation.insert(0x3F);
     type2_punctuation.clear();
     for (auto character : type2_punct) {
-      for (int i = 0; i < TextRendering::Get().fullCharMap.length(); i++) {
-        if (TextRendering::Get().fullCharMap[i] == character)
+      for (int i = 0; i < TextRendering::Get().fullCharMap.size(); i++) {
+        if (TextRendering::Get().charAt(i) == character)
           type2_punctuation.insert(i);
       }
     }
@@ -94,6 +101,11 @@ void dialogueWordwrapInit() {
 }
 
 void dlgWordwrapGenerateMaskHook(int unk0) {
+#ifdef _WIN64
+  if (*gameExeCurrentLanguage == 0)
+    return gameExeDlgWordwrapGenerateMaskReal(unk0);
+#endif
+
   int pos = 0;
 
   bool insideRubyBase = false, insideRubyText = false;
@@ -155,6 +167,12 @@ void dlgWordwrapGenerateMaskHook(int unk0) {
       // never break lines inside ruby text
       gameExeDlgWordwrapMask[pos] = mask_bytes::letter;
       pos++;
+#ifdef _WIN64
+    } else if (is_type1_punct(curr) && is_type2_punct(curr)) {
+      gameExeDlgWordwrapMask[pos] =
+          mask_bytes::type1_punct | mask_bytes::type2_punct;
+      pos++;
+#endif
     } else if (is_type1_punct(curr)) {
       gameExeDlgWordwrapMask[pos] = mask_bytes::type1_punct;
       pos++;

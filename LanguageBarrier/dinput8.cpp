@@ -27,7 +27,11 @@ typedef HRESULT(__stdcall* DirectInput8CreateProc)(HINSTANCE hinst,
 DirectInput8CreateProc realDirectInput8Create = NULL;
 HINSTANCE hRealDinput8 = NULL;
 
+#ifdef _WIN64
+#pragma comment(linker, "/EXPORT:DirectInput8Create=DirectInput8CreateHook")
+#else
 #pragma comment(linker, "/EXPORT:DirectInput8Create=_DirectInput8CreateHook@20")
+#endif
 
 extern "C" HRESULT __stdcall DirectInput8CreateHook(HINSTANCE hinst,
                                                     DWORD dwVersion,

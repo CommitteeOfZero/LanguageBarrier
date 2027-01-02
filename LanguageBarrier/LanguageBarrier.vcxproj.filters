@@ -36,6 +36,9 @@
     <ClInclude Include="BinkMod.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="Game64.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="GameText.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -116,6 +119,21 @@
     <ClCompile Include="GameText.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="CriManaMod64.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Game64.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="GameCHN.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="GameTextCHN.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="libass_csri.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="SigExpr.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -173,6 +191,11 @@
     <ClCompile Include="dinput8.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <MASM Include="HooksCHN.asm">
+      <Filter>Source Files</Filter>
+    </MASM>
   </ItemGroup>
   <ItemGroup>
     <None Include="..\vcpkg.json" />
